@@ -51,6 +51,8 @@ List the models available to the connected plan.
 
 Use returned model IDs for `QUICK_MODEL` and `DEEP_MODEL` below. Both tiers are forced to use the ChatGPT provider. No API-key fallback is allowed. Plan eligibility and usage limits still apply.
 
+The benchmark also disables the optional TypeSafe post-screening model before upstream environment loading. It leaves that provider disabled for the runner process, including when a key exists in the shell or `.env`. Normal upstream CLI runs are unchanged.
+
 ## Run a small historical pilot
 
 Replace the two model placeholders with IDs from your plan. Run the command without `--execute` to inspect the plan without network access or output writes.
@@ -120,7 +122,7 @@ The synthetic example ends with agent equity of $12,500, buy-and-hold equity of 
 
 ## Complete the performance study
 
-Freeze the asset universe, dates, execution rules, costs, and tuning period before scoring a held-out period. Compare cash, buy-and-hold, a simple trend strategy, a single model, and the full agent team. The latter three comparison configurations still need implementation and execution.
+Freeze the asset universe, dates, execution rules, costs, and tuning period before scoring a held-out period. Compare cash, buy-and-hold, a simple trend strategy, a single model, and the full agent team. The offline comparison now includes fixed-exposure and trend baselines. A single-model variant and repeated held-out evaluations still need implementation.
 
 Run market-only and market-plus-news/social variants on identical asset/date cells. Repeat model runs to measure variation. Report failed and unavailable cells alongside returns. Archive inputs before claiming reproducibility. Date filtering does not remove knowledge a model learned during pretraining, and currently retrieved historical text may be incomplete.
 
@@ -129,3 +131,37 @@ Measure hourly, four-hourly, and daily decisions only after the intraday data wo
 Finish with forward paper decisions recorded before their outcomes. Decide whether to build wallet execution from that evidence.
 
 See [the design](CRYPTO_DESIGN.md) and [the comparison with trading-bot-agent](REFERENCE_REVIEW.md).
+
+## Check text-source coverage before model runs
+
+```bash
+.venv/bin/python -m crypto_benchmark.coverage \
+  --tickers BTC-USD,ETH-USD \
+  --dates 2026-11-01,2026-11-08,2026-11-15 \
+  --output results/crypto/text-coverage.json
+```
+
+The command fetches each recent ticker-news or social feed once per coin. It saves source content, hashes, publication timestamps, and eligible item counts for each historical window. Yahoo coverage checks its quote-news feed only, without the upstream search fallback. This is a diagnostic subset of the full news/social pipeline, not proof that every upstream source is empty.
+
+Unavailable feeds and empty feeds are distinct. Counts of zero on an unavailable feed do not mean that nobody discussed the coin. A current capture cannot prove historical availability even when its publication dates match. The historical comparison gate therefore remains blocked. These archives are not yet consumed by the agent graph.
+
+## Compare a sparse decision schedule with simple baselines
+
+Download a price file that includes enough daily warm-up bars before the first decision. Supply all per-date decision files from runs with the same assets and settings.
+
+```bash
+.venv/bin/python -m crypto_benchmark.compare \
+  --prices results/crypto/study-20261122/prices-through-20261120/prices.csv \
+  --decisions results/crypto/study-20261122/market-2026-11-01/decisions.csv \
+              results/crypto/study-20261122/market-2026-11-08/decisions.csv \
+              results/crypto/study-20261122/market-2026-11-15/decisions.csv \
+  --start 2026-11-03T00:00:00+00:00 --end 2026-11-21T00:00:00+00:00 \
+  --trend-window 20 --fee-bps 10 --slippage-bps 5 \
+  --output results/crypto/study-20261122/comparison
+```
+
+Unlike the basic replay, the comparison command accepts warm-up history and excludes it from portfolio metrics. It requires complete daily price grids and a decision for every asset at every decision time. It rejects incomplete results rather than choosing a subset.
+
+The fixed-exposure baseline invests 25% once and never rebalances. The trend baseline buys when the latest available close exceeds its trailing 20-close mean and otherwise sells. It acts on exactly the agent's decision schedule. Both use the same ledger and costs as the agents, with fills strictly after decision availability.
+
+The command writes `report.md` and `report.json` with settings, input hashes, signals, fills, equity curves, and coverage. See [the frozen initial comparison](CRYPTO_COMPARISON.md) for the study design and limitations.
