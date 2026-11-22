@@ -53,7 +53,36 @@ Use returned model IDs for `QUICK_MODEL` and `DEEP_MODEL` below. Both tiers are 
 
 The benchmark also disables the optional TypeSafe post-screening model before upstream environment loading. It leaves that provider disabled for the runner process, including when a key exists in the shell or `.env`. Normal upstream CLI runs are unchanged.
 
-## Run a small historical pilot
+## Run explicit actions and forecast scoring
+
+Use the action runner for new studies. It supplies the simulated cash and holdings to each decision and requires an explicit BUY, SELL, or HOLD. Forecasts for 24 hours and 7 days are separate from the trade. See [the action contract](CRYPTO_ACTIONS.md).
+
+Capture daily prices with enough warm-up for the 20-day trend baseline and enough future closes for the forecast horizons. Use completed UTC dates.
+
+```bash
+.venv/bin/python -m crypto_benchmark.prices \
+  --tickers BTC-USD,ETH-USD \
+  --start 2026-10-01 --end 2026-11-20 \
+  --output results/crypto/action-prices
+
+.venv/bin/python -m crypto_benchmark.actions \
+  --tickers BTC-USD,ETH-USD \
+  --dates 2026-11-01,2026-11-08,2026-11-12 \
+  --prices results/crypto/action-prices/prices.csv \
+  --quick-model QUICK_MODEL --deep-model DEEP_MODEL \
+  --max-decisions 6 --fee-bps 10 --slippage-bps 5 \
+  --output results/crypto/action-pilot
+```
+
+Inspect the dry-run plan, then add `--execute` to use the connected ChatGPT plan. Use a fresh output directory. The runner stops on an invalid instruction or failed cell and preserves its audit records. It does not convert a rating or parse prose to invent an order.
+
+BUY spends the stated fraction of available cash, including fees. SELL sells the stated fraction of held units. HOLD preserves the position. Prior fills update the portfolio before the next decision. Each coin owns a separate equal initial cash allocation.
+
+Read prediction accuracy separately from portfolio returns. UP and DOWN require a move outside the fixed 0.5% flat band. FLAT includes both boundaries. ABSTAIN records no directional prediction. Missing exact future prices remain unscored. Accuracy reports must be read with their scored coverage and constant-direction baselines.
+
+## Inspect the legacy rating pilot
+
+The following runner and replay score a rating-to-allocation policy. They can contradict the agent's written instructions and must not be presented as faithful execution of its recommendations. Use them to reproduce earlier diagnostics.
 
 Replace the two model placeholders with IDs from your plan. Run the command without `--execute` to inspect the plan without network access or output writes.
 

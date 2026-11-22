@@ -21,7 +21,7 @@ from __future__ import annotations
 from enum import StrEnum
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 # LLMs sometimes write a placeholder string ("None", "N/A", ...) into an optional
 # numeric field instead of omitting it. Coerce those to None so the structured
@@ -263,6 +263,32 @@ class PortfolioDecision(BaseModel):
     @classmethod
     def _nullish_float_to_none(cls, v):
         return _coerce_optional_float(v)
+
+
+class BenchmarkPortfolioDecision(PortfolioDecision):
+    """Immediate spot instruction and independent fixed-horizon forecasts."""
+
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False, revalidate_instances="always")
+
+    action: Literal["BUY", "SELL", "HOLD"] = Field(
+        description="Immediate action for the supplied holdings. HOLD leaves cash and units unchanged.",
+    )
+    fraction: float = Field(
+        strict=True, ge=0, le=1,
+        description="BUY fraction of available cash inclusive of fees, SELL fraction of held units, HOLD exactly zero.",
+    )
+    forecast_24h: Literal["UP", "DOWN", "FLAT", "ABSTAIN"] = Field(
+        description="Direction from the supplied cutoff close to exactly 24 hours later; FLAT within +/-50 bps inclusive.",
+    )
+    forecast_7d: Literal["UP", "DOWN", "FLAT", "ABSTAIN"] = Field(
+        description="Direction from the supplied cutoff close to exactly 7 days later; FLAT within +/-50 bps inclusive.",
+    )
+
+    @model_validator(mode="after")
+    def validate_action_fraction(self):
+        if (self.action == "HOLD") != (self.fraction == 0):
+            raise ValueError("HOLD requires fraction zero; BUY and SELL require a positive fraction")
+        return self
 
 
 def render_pm_decision(decision: PortfolioDecision) -> str:
