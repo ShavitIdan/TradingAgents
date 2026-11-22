@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import os
 import re
 import subprocess
 import sys
@@ -79,7 +80,7 @@ def build_run_plan(tickers: str, start: str, end: str, max_decisions: int,
         raise ValueError("both model IDs are required")
     return {
         "kind": "historical_daily_pilot", "provider": "chatgpt",
-        "paid_api_fallback": False, "tickers": names,
+        "paid_api_fallback": False, "auxiliary_model_screening": "disabled", "tickers": names,
         "dates": [(first + timedelta(days=n)).isoformat()
                   for n in range((last - first).days + 1)],
         "decision_count": count, "max_decisions": max_decisions,
@@ -133,13 +134,16 @@ def _cell_config(defaults: dict, plan: dict, directory: Path) -> dict:
 
 
 def execute(plan: dict) -> dict:
+    """Run the pilot with auxiliary screening disabled for this process."""
     output = Path(plan["output"])
     if output.exists():
         raise FileExistsError(f"refusing to reuse output directory: {output}")
+    os.environ["TYPESAFE_API_KEY"] = ""
     graph_type, stats_type, defaults, authenticate = _runtime()
     authenticate()
     output.mkdir(parents=True, exist_ok=False)
     status = {**plan, "status": "running", "completed": 0, "failures": 0,
+              "auxiliary_model_screening": "disabled",
               "provenance": _provenance()}
     manifest = output / "run.json"
 

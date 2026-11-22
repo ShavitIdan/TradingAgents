@@ -1,5 +1,6 @@
 import csv
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -40,6 +41,51 @@ class RunnerTests(unittest.TestCase):
         for overrides in cases:
             with self.subTest(overrides=overrides), self.assertRaises(ValueError):
                 self.plan(Path("unused"), **overrides)
+
+    def test_execute_disables_auxiliary_screening_before_dotenv_import(self):
+        script = '''
+import json
+from pathlib import Path
+from unittest.mock import patch
+from crypto_benchmark.run import build_run_plan, execute
+
+class Stats:
+    def get_stats(self):
+        return {"llm_calls": 0, "tool_calls": 0, "tokens_in": 0, "tokens_out": 0}
+
+def runtime():
+    from tradingagents.agents import post_screen
+    class Graph:
+        def __init__(self, *args, **kwargs):
+            pass
+        def propagate(self, *args, **kwargs):
+            with patch.object(post_screen, "resolve_instrument_identity",
+                              side_effect=AssertionError("screening was activated")):
+                assert post_screen.jev_screen("BTC-USD") is None
+            return {}, "Hold"
+    return Graph, Stats, {}, lambda: None
+
+plan = build_run_plan("BTC-USD", "2025-01-01", "2025-01-01", 1, "q", "d", Path("run"))
+with patch("crypto_benchmark.run._runtime", runtime):
+    result = execute(plan)
+print(json.dumps({"status": result["status"], "completed": result["completed"],
+                  "screening": result["auxiliary_model_screening"]}))
+'''
+        for inherited_key in (False, True):
+            with self.subTest(inherited_key=inherited_key), tempfile.TemporaryDirectory() as directory:
+                Path(directory, ".env").write_text("TYPESAFE_API_KEY=dotenv-test-credential\n")
+                environment = dict(os.environ)
+                environment.pop("TYPESAFE_API_KEY", None)
+                if inherited_key:
+                    environment["TYPESAFE_API_KEY"] = "inherited-test-credential"
+                environment["PYTHONPATH"] = str(Path(__file__).resolve().parents[1])
+                result = subprocess.run([sys.executable, "-c", script], cwd=directory,
+                                        env=environment, capture_output=True, text=True, timeout=30)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(json.loads(result.stdout), {
+                    "status": "completed", "completed": 1, "screening": "disabled",
+                })
+                self.assertNotIn("test-credential", Path(directory, "run/run.json").read_text())
 
     def test_execute_isolates_cells_and_records_success(self):
         configs, calls = [], []
