@@ -42,3 +42,23 @@ The current upstream Yahoo, Reddit, and StockTwits adapters sample recent feeds.
 ## Pre-run data correction
 
 The first price capture requested daily bars through November 21, but Yahoo returned BTC only through November 20. Before any model cells ran, the main agent shortened the evaluation to the complete available window. The failed capture remains archived. No candle is forward-filled, and this change follows source availability rather than strategy returns.
+
+## Observed result and decision mismatch
+
+All six cells completed on November 22 with an Underweight rating. Total model execution took 734.72 seconds across 72 reported calls. Provider metadata reported 265,442 input tokens and 31,438 output tokens. These counts do not measure subscription quota consumption.
+
+| Evaluated policy | Return after costs | Maximum drawdown |
+| --- | ---: | ---: |
+| Rating converted to a 25% target at each decision | -6.88% | 8.28% |
+| Initial 25% investment, no rebalancing | -6.45% | 7.86% |
+| Buy and hold | -25.76% | 30.05% |
+| Cash | 0.00% | 0.00% |
+| Scheduled 20-day trend rule | 0.00% | 0.00% |
+
+These returns do not fairly measure execution of the written recommendations. The evaluator interprets Underweight as a 25% target and buys from cash. The recommendations repeatedly say not to add when already underweight or uninvested. For example, the November 8 ETH executive summary says, "if below it or uninvested, do not add just to reach it." It also describes sizing as illustrative without actual holdings or a risk budget.
+
+The agent's rating alone cannot express that instruction. Upstream `PortfolioContext` supports holdings and cash, but `PortfolioDecision` exposes a rating and prose rather than an executable order. The independent historical cells do not consume the evaluator's evolving portfolio. The next benchmark needs an explicit action contract and chronological portfolio feedback before expanding the universe. The contract must distinguish retaining an existing position from opening or increasing one, reject ambiguous sizing, and define the decision horizon. Do not retrofit trades from prose after observing returns.
+
+Yahoo news returned 20 recent items per asset, with no eligible items on the requested dates. Reddit and StockTwits requests failed. The historical news/social comparison remains blocked because these current captures do not establish historical availability.
+
+Local evidence is archived under `results/crypto/study-20261122/`. It includes the frozen `study.json`, source captures, per-cell full states, usage records, and `comparison/report.json` with fills and input hashes. `assessment.json` records the interpretation above. These local artifacts are excluded from Git. This study establishes integration behavior and a decision-contract defect, not trading skill.
