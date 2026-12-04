@@ -8,6 +8,7 @@ the wiring: a restructure that drops a node, a tool or an edge fails here.
 from __future__ import annotations
 
 import copy
+import json
 import time
 
 import pandas as pd
@@ -145,6 +146,34 @@ def test_a_full_run_reaches_a_logged_decision(tmp_path, monkeypatch, offline, st
                     "get_insider_transactions", "ohlcv"}
     assert offline == tool_methods
     assert [e["rating"] for e in graph.memory_log.load_entries()] == ["Overweight"]
+
+
+@pytest.mark.unit
+def test_explicit_action_and_exact_portfolio_survive_the_compiled_graph(tmp_path, monkeypatch, offline):
+    from tradingagents.portfolio import PortfolioContext, Position
+
+    decision = schemas.BenchmarkPortfolioDecision(
+        rating="Underweight", executive_summary="Keep cash; do not buy.", investment_thesis="Weak trend.",
+        action="HOLD", fraction=0, forecast_24h="DOWN", forecast_7d="ABSTAIN",
+    )
+    monkeypatch.setitem(STRUCTURED, schemas.BenchmarkPortfolioDecision, decision)
+    reference = {"available_at": "2026-01-10T00:00:00+00:00", "close": 100.5,
+                 "flat_band_bps": 50, "forecast_horizons_hours": [24, 168]}
+    portfolio = PortfolioContext(cash=1000.12345, currency="USD", positions=[
+        Position(ticker="BTC-USD", quantity=0),
+    ])
+    graph = _graph(tmp_path, monkeypatch, ScriptedModel(structured=True),
+                   benchmark_actions=True, benchmark_context=reference)
+    state, rating = graph.propagate("BTC-USD", TRADE_DATE, asset_type="crypto", portfolio=portfolio)
+
+    assert rating == "Underweight"
+    assert state["benchmark_decision"] == decision.model_dump(mode="json")
+    assert state["portfolio_snapshot"]["cash"] == 1000.12345
+    saved = json.loads(next(tmp_path.glob("results/BTC-USD/TradingAgentsStrategy_logs/*.json")).read_text())
+    assert saved["benchmark_decision"]["action"] == "HOLD"
+    assert saved["benchmark_decision"]["forecast_7d"] == "ABSTAIN"
+    assert saved["portfolio_snapshot"] == portfolio.model_dump(mode="json")
+    assert saved["benchmark_context"] == reference
 
 
 @pytest.mark.unit

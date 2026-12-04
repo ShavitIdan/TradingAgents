@@ -98,6 +98,7 @@ class TradingAgentsGraph:
             self.deep_thinking_llm,
             self.conditional_logic,
             max_tool_rounds,
+            benchmark_actions=self.config.get("benchmark_actions", False),
         )
 
         self.propagator = Propagator(
@@ -298,13 +299,19 @@ class TradingAgentsGraph:
         and loads them alongside the analysts (see ``_memory_step``).
         """
         trade_date = _validate_trade_date(trade_date)
-        return self.propagator.create_initial_state(
+        state = self.propagator.create_initial_state(
             company_name,
             trade_date,
             asset_type=asset_type,
             instrument_context=self.resolve_instrument_context(company_name, asset_type, trade_date),
             portfolio_context=portfolio.render(company_name) if portfolio is not None else "",
         )
+        if self.config.get("benchmark_actions"):
+            if portfolio is None:
+                raise ValueError("explicit benchmark actions require a portfolio")
+            state["portfolio_snapshot"] = portfolio.model_dump(mode="json")
+            state["benchmark_context"] = self.config["benchmark_context"]
+        return state
 
     def _memory_step(self, state):
         """The graph's Memory Log step, alongside the analysts (#1428): settle every
@@ -464,6 +471,10 @@ class TradingAgentsGraph:
             "final_rating": run_rating(final_state),
             "run_settings": self.run_settings(),
         }
+        if "benchmark_decision" in final_state:
+            entry.update({key: final_state[key] for key in (
+                "benchmark_decision", "benchmark_context", "portfolio_snapshot", "portfolio_context",
+            )})
 
         # A ticker that would escape the results directory is rejected.
         safe_ticker = safe_ticker_component(final_state["company_of_interest"])
